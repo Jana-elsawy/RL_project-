@@ -11,3 +11,4 @@ sample_out/
 *.log
 .claude/
 docker_test/
+assets/study_area.npz.part*
