@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Run all tests", "type": "shell",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe -m pytest -q", "group": "test",
+      "options": { "env": { "PYTHONIOENCODING": "utf-8" } }, "problemMatcher": [] },
+    { "label": "Pack data for the image", "type": "shell",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe scripts/pack_data.py", "problemMatcher": [] },
+    { "label": "Docker: build image", "type": "shell",
+      "command": "docker build --platform linux/amd64 -t rl-tile-selection:submission .", "group": "build",
+      "problemMatcher": [] },
+    { "label": "Docker: run exactly as the graders do", "type": "shell",
+      "command": "docker run --rm --network none --read-only --tmpfs /tmp:rw,size=2g,exec,mode=1777 --cap-drop ALL --security-opt no-new-privileges --memory 8g --cpus 4 -v \"${workspaceFolder}/sample_data:/data:ro\" -v \"${workspaceFolder}/sample_out:/out:rw\" rl-tile-selection:submission",
+      "problemMatcher": [] }
+  ]
+}

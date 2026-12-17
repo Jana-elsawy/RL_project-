@@ -1,0 +1,10 @@
+.venv/
+data/
+__pycache__/
+*.pyc
+
+# build artefacts for the Docker image and local container tests
+assets/
+sample_data/
+sample_out/
+docker_test/
