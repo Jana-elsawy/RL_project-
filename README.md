@@ -59,6 +59,11 @@ builds the image on a Linux runner and runs the graders' restricted test on ever
 **Verified:** on GitHub Actions (Ubuntu runner, image `linux/amd64`, 1.7 GB), the container run with the graders' flags
 (read-only root, no network, `--cap-drop ALL`, 4 CPUs, 8 GB, non-root, empty `/data`) exited 0 in 11 s, wrote all outputs
 to `/out`, and its `results.csv` matches the Windows run in `docs/results/` exactly (largest difference 0 over all 62 rows).
+The same image was also built and run on the 4-core, 8 GB-RAM development PC (Docker Desktop VM with 3.8 GB, host almost out of memory):
+exit 0 and identical numbers with an empty `/data` and with `study_area.npz` supplied in `/data`, but slowly: 317 s on the first
+(cold) run and 122 s on the second, against 11 s on the GitHub runner. On hardware with the 4 cores and 8 GB of RAM the course rules
+specify, expect the fast case. The expensive parts are the two U-Nets (0.5 s and 2 ms per tile on the runner; 83 s and 264 ms per
+tile in the cold, memory-starved run).
 
 Without Docker (Windows):
 
