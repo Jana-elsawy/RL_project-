@@ -1,0 +1,44 @@
+# Builds the submission image on a Linux amd64 runner, runs it under the graders' restrictions, and pushes
+# it to ghcr.io. Use it only if Docker cannot run on your own machine. Manual trigger: Actions > build-image.
+#
+# One-time setup in the repository (Settings > Secrets and variables > Actions):
+#   GHCR_TOKEN   a classic personal access token with ONLY the write:packages scope (see docs/submission_metadata.md)
+# assets/study_area.npz is gitignored; add it to the repository first:  git add -f assets/study_area.npz
+name: build-image
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "Group id from the Moodle PDF, e.g. g07"
+        required: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the baked-in data is present
+        run: test -s assets/study_area.npz && test -s models/fine_unet.pt
+      - name: Build (linux/amd64)
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMAGE=ghcr.io/${OWNER}/proj-${{ inputs.group }}:submission" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 --provenance=false -t "ghcr.io/${OWNER}/proj-${{ inputs.group }}:submission" .
+      - name: Run exactly as the graders do
+        run: |
+          mkdir -p sample_data sample_out && chmod 777 sample_out
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,size=2g,exec,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges --memory 8g --cpus 4 \
+            -v "$PWD/sample_data":/data:ro -v "$PWD/sample_out":/out:rw "$IMAGE"
+          ls -lR sample_out
+          test -s sample_out/summary.md
+      - name: Push (private package; then add the teaching account with Read)
+        run: |
+          echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+          docker push "$IMAGE"
+          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample_out
+          path: sample_out
