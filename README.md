@@ -50,6 +50,16 @@ writes `/out/summary.md`, `metrics.json`, `results.csv`, `figures/budget_curves.
 and `selected_tiles_dqn_25pct.csv`. Nothing is trained at run time. See [docs/submission_metadata.md](docs/submission_metadata.md)
 for the exact build, test and push commands from the course submission rules.
 
+The packed study-area file (`assets/study_area.npz`, 66 MB) is stored in the repository as 14 parts
+(`assets/study_area.npz.part00` to `part13`), because a single push of it timed out on a slow connection. Join them
+before building the image yourself: `cat assets/study_area.npz.part* > assets/study_area.npz` (Windows:
+`copy /b assets\study_area.npz.part* assets\study_area.npz`). The `build-image` GitHub Actions workflow does this itself,
+builds the image on a Linux runner and runs the graders' restricted test on every pull request into `main`.
+
+**Verified:** on GitHub Actions (Ubuntu runner, image `linux/amd64`, 1.7 GB), the container run with the graders' flags
+(read-only root, no network, `--cap-drop ALL`, 4 CPUs, 8 GB, non-root, empty `/data`) exited 0 in 11 s, wrote all outputs
+to `/out`, and its `results.csv` matches the Windows run in `docs/results/` exactly (largest difference 0 over all 62 rows).
+
 Without Docker (Windows):
 
 ```powershell
