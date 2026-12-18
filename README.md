@@ -82,9 +82,10 @@ builds the image on a Linux runner and runs the graders' restricted test on ever
 "healthy" to Docker, served every page, layer and API endpoint, wrote nothing to `/out` and logged no errors. The demo was fully
 loaded after 42 s and 94 s on two runs, but after 470 s on a third, when the host had under 1 GB of free RAM (Docker Desktop VM
 limited to 3.8 GB, a browser and an editor open): the page then shows its loading stage for several minutes. With the 4 cores and
-8 GB the course rules specify, expect the fast case. The earlier batch run of the same code (previous image) passed the graders'
-restricted batch test on a GitHub Actions runner (exit 0 in 11 s, `results.csv` identical to the local run) and on this PC (122-317 s).
-The updated `build-image` workflow starts the web image the same way and checks the health path; it runs on every pull request.
+8 GB the course rules specify, expect the fast case. On a GitHub Actions runner (Ubuntu, same flags) the web image answered `/healthz` after 1 s, was fully loaded after 3 s,
+served every page and layer, matched `docs/results/results.csv` (largest F1 difference 0.00033, the Random policy) and the batch
+evaluation from the same image ran in 8 s: the `build-image` workflow passed on the pull request. The earlier batch-entrypoint
+image had also passed the graders' batch test (exit 0, `results.csv` identical) on a runner and on this PC (122-317 s).
 
 Without Docker (Windows):
 
