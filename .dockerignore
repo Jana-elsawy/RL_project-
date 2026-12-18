@@ -9,7 +9,6 @@ sample_data/
 sample_out/
 *.pdf
 *.log
-.claude/
 docker_test/
 assets/study_area.npz.part*
 cache/

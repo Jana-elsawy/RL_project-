@@ -147,8 +147,3 @@ One study area, 190 tiles for the agent, 186 for the test, labels from a product
 model trained from scratch (no pretrained encoder), and a first-principles reward whose constants (lambda, beta)
 were set from the validation gain distribution and not tuned. The result above is a negative one for RL on this data
 and is reported as measured.
-
-## AI assistance
-
-Claude (Anthropic) wrote most of the code, tests and documentation in this repository under the team's direction;
-the team chose the problem, the design and the study area, and is responsible for the results.
