@@ -1,6 +1,6 @@
 # Submission: image build, test, push and metadata
 
-Follows `Untitled document (1).pdf` (GitHub Container Registry, kind `batch`) and `project-submission (1).pdf`
+Follows `Untitled document (1).pdf` (GitHub Container Registry, kind `web`) and `project-submission (1).pdf`
 (Docker Hub, `dsai402-2627-<team-name>:final`). The two PDFs name different registries: confirm which one your
 instructor wants. The image is the same either way; only the tag and the login differ.
 
@@ -8,15 +8,16 @@ instructor wants. The image is the same either way; only the tag and the login d
 
 | Rule | How |
 |---|---|
-| `docker run <image>` with no arguments | `ENTRYPOINT ["python", "/app/src/run.py", "--data", "/data", "--out", "/out"]` |
-| CPU only, 4 cores, 8 GB, under 5 minutes | CPU torch build; measured about 50 s on 4 cores, well under 1 GB of RAM for the scene |
-| Reads only `/data`, tolerates it empty | uses `/data/study_area.npz` if present, otherwise the baked-in study area, and prints which |
-| Writes only to `/out` | results, figures and CSVs under `/out`; all caches redirected to `/tmp` |
+| `docker run <image>` with no arguments, keeps running | `ENTRYPOINT ["python", "/app/src/web_app.py"]`: an HTTP server, one port (8000), bound to `0.0.0.0`, no login |
+| Serving within 120 s, health path returns 200 | `/healthz` answers as soon as Python is up (10-22 s measured), also while the models load; the page shows the loading stage |
+| CPU only, 4 cores, 8 GB | CPU torch build; the two U-Net predictions are computed at image build time, so start-up is loading, not computing; well under 2 GB of RAM |
+| Reads only `/data`, tolerates it empty | uses `/data/study_area.npz` if present, otherwise the baked-in study area (shown in the page footer) |
+| Writes only to `/out` (and `/tmp`) | the web demo writes nothing (the batch evaluation, `--entrypoint python ... run.py`, writes its results to `/out`); all caches redirected to `/tmp` |
 | Read-only root, non-root, no network | user `runner` (uid 10001); `HOME`, `MPLCONFIGDIR`, `TORCH_HOME` etc. point to `/tmp`; nothing is downloaded |
 | Weights and data baked in, pinned versions, fixed seed | `models/` and `assets/` copied to `/app`; `requirements-docker.txt` pins every package; seed 0 |
 | Image contains code, weights, README | `src/`, `scripts/`, `tests/`, `models/`, `README.md`, `docs/` |
-| Under about 5 GB, linux/amd64 | slim base plus CPU torch, expected about 1.5 GB |
-| Exits 0 and `/out` not empty | exit 0 on success; on failure writes `/out/error.txt` and exits 1 |
+| Under about 5 GB, linux/amd64 | slim base plus CPU torch, 1.79 GB measured |
+| (batch kind only) exits 0 and `/out` not empty | not applicable to the web kind; the batch evaluation in the same image does both |
 
 ## Build and test (needs a working Docker engine)
 
@@ -24,28 +25,30 @@ instructor wants. The image is the same either way; only the tag and the login d
 python scripts/pack_data.py                    # creates assets/study_area.npz (needs data/ from the earlier steps)
 mkdir -p sample_data sample_out && chmod 777 sample_out
 docker build --platform linux/amd64 -t ghcr.io/<github-user-lowercase>/proj-gNN:submission .
-docker run --rm --network none \
+# the graders' web test (rules, section 6): detached, port on 127.0.0.1 only, read-only root, 4 CPUs, 8 GB
+docker run --rm -d --name webtest -p 127.0.0.1:8000:8000 \
   --read-only --tmpfs /tmp:rw,size=2g,exec,mode=1777 \
-  --cap-drop ALL --security-opt no-new-privileges \
-  --memory 8g --cpus 4 \
+  --cap-drop ALL --security-opt no-new-privileges --memory 8g --cpus 4 \
   -v "$PWD/sample_data":/data:ro -v "$PWD/sample_out":/out:rw \
   ghcr.io/<github-user-lowercase>/proj-gNN:submission
-echo "exit code: $?"
-ls -lR sample_out
+curl -fsS http://127.0.0.1:8000/healthz         # {"status": "ok", ...}; repeat until it answers (it must within 120 s)
+docker stop webtest                             # then open http://127.0.0.1:8000 in a browser while it runs
 ```
 
-Expected: exit code 0, and `sample_out` holding `summary.md`, `metrics.json`, `results.csv`,
-`selected_tiles_dqn_25pct.csv` and two PNGs in `figures/`. The same run without Docker is stored in
-`docs/results/`; the container's numbers should match to three decimals (same CPU-only torch, same seed).
+Expected: `/healthz` answers with HTTP 200 within a few seconds; `/` is the demo page; `/api/status` says `"ready": true`
+once the models are loaded (about 40 s on a free machine, several minutes if the host is out of memory). The same
+code run as a batch job gives `docs/results/` (see the README); the demo's numbers match it to within 0.00001 F1 for every
+policy except Random (see the README for why).
 
 ## Build and test on GitHub Actions (no local Docker needed)
 
 The development PC had a very slow, unstable connection, so the image is built and tested on GitHub's runners with
 `.github/workflows/build-image.yml`:
 
-- It runs on every pull request into `main` and builds the image, runs it with the graders' flags (read-only root,
-  no network, 4 CPUs, 8 GB, non-root), checks exit code 0, a non-empty `/out` and a wall time under 300 s, prints the
-  result and uploads `sample_out` as an artifact (Actions run page, "container-test-output").
+- It runs on every pull request into `main`, builds the image, starts it with the graders' web flags (read-only root,
+  all capabilities dropped, 4 CPUs, 8 GB, non-root, port on 127.0.0.1), waits for `/healthz` (fails after 120 s), checks the page,
+  the layers and that the demo's F1 matches `docs/results/results.csv`, then runs the batch evaluation from the same image
+  (`--entrypoint`) and diffs its `results.csv`. The batch output is uploaded as an artifact ("container-test-output").
 - Manual run: Actions > build-image > Run workflow. Enter your group id (lowercase, e.g. `g07`). Tick **push** to also
   push `ghcr.io/<owner>/proj-<group>:submission`. It logs in with the repository secret `GHCR_TOKEN` if you created one
   (a classic token with only `write:packages`), otherwise with the workflow's own token. A manual run needs the workflow
@@ -75,12 +78,12 @@ repository private, three instructors added as read collaborators.
 | Image owner (GitHub username) | [owner] |
 | Full image name | ghcr.io/[owner, lowercase]/proj-[gNN]:submission |
 | Digest | [sha256:... printed by docker push] |
-| Project kind | batch |
-| Port / Health path / Login | n/a |
+| Project kind | web |
+| Port / Health path / Login | 8000 / `/healthz` / none |
 | GPU needed | no |
-| Expected runtime | about 10-60 s on 4 cores with enough RAM: measured 11 s on a GitHub Actions runner (container, graders' flags) and 48 s natively on the 4-core Windows development PC (coarse U-Net 5 s, fine U-Net on the test tiles 9 s, 8 policies x 3 budgets x 5 seeds 8 s, plots). Inside Docker Desktop on that same PC (VM limited to 3.8 GB, host nearly out of memory) it took 317 s cold and 122 s warm, so on a memory-starved machine it can approach the 5-minute limit. |
-| `batch-net` justification | n/a (no network needed; everything is baked in) |
+| Expected runtime | The server answers `/healthz` within 10-22 s of `docker run`. The demo page is fully loaded after about 40 s on a free 4-core machine (42 s and 94 s measured in Docker Desktop on the development PC); if the host is out of memory it can take several minutes (470 s measured with under 1 GB of free RAM), and the page shows its loading stage meanwhile. After that every click answers in well under a second. |
+| `batch-net` justification | n/a (the web demo needs no outside network; everything is baked in) |
 | Hardware used for training | local Windows 10 PC, 4 CPU cores, no GPU: coarse U-Net 13 min, fine U-Net 32 min, agents about 5 min per seed (5 seeds), data download about 35 min |
-| What to look at, and what lands in /out | The run prints merged-map F1/IoU/recall/precision for random, index, uncertainty, ridge, one-step REINFORCE, DQN and an oracle at 10/25/50 % of tiles, plus the coarse-only and full-scan references, on 5 held-out test windows (186 tiles, 76 km²). `/out/summary.md` has the tables and a verdict computed from the numbers; `figures/selection_map.png` shows the reference, coarse, DQN-merged and full-scan maps; `selected_tiles_dqn_25pct.csv` lists the DQN's chosen tiles (UTM 36N). Headline: fine everywhere gains +0.038 F1 over coarse only; the DQN recovers 13/30/51 % of that gap but is not better than the uncertainty heuristic or random-plus-uncertainty baselines. |
-| What to try | n/a (batch) |
+| What to look at, and what lands in /out | Open `http://localhost:8000`. The page shows the held-out test area of the Greater Cairo / Giza study area (186 tiles, 76 km²), the tiles a chosen policy sends to the expensive fine U-Net, the merged built-up map, and how eight policies (random, NDBI, low NDVI, coarse-model uncertainty, ridge ranker, one-step REINFORCE, the project's Double DQN, an oracle) score at the same budget against the coarse-only and fine-everywhere references. Nothing is written to `/out` by the web demo (the batch evaluation in the same image, `--entrypoint python ... /app/src/run.py`, writes `summary.md`, `metrics.json`, `results.csv`, figures and `selected_tiles_dqn_25pct.csv` there). Headline: fine everywhere gains +0.038 F1 over coarse only; the DQN recovers 13/30/51 % of that gap but is not better than the uncertainty heuristic. |
+| What to try | 1. Leave "Double DQN" at 25 % and switch the map layer to "Merged map": fine detail appears only inside the red tiles. 2. Move the budget slider (5-60 %) and watch every policy's F1 rise towards the fine-everywhere score. 3. Compare the DQN with "Uncertainty ranking" and "Random" in the bar chart; the verdict box states in words which is better at that budget. 4. Hover over a tile to see the cheap features the policies see and, for reference only, the true gain. |
 | AI assistance disclosure | Claude (Anthropic) wrote most of the code, tests and documentation under our direction. The problem, study area, design decisions and the interpretation of results are ours. [edit to match the course policy wording] |

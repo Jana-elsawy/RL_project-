@@ -39,16 +39,36 @@ On the held-out test blocks (5 windows, 186 tiles, 76 km²; evaluated once, 5 ag
 
 Full numbers, per-seed results, figures and the DQN's chosen tiles: [docs/results/](docs/results/).
 
-## Run the evaluation (what the Docker image does)
+## Run the web demo (what the Docker image does)
+
+The submitted image is a **web** project: it starts a server on port 8000 and keeps running. No arguments, no login, no network.
 
 ```bash
-docker run --rm <image>          # no arguments, no network, CPU only, about 1 minute
+docker run --rm -p 8000:8000 <image>          # then open http://localhost:8000
 ```
 
-It loads the saved models, scores every policy on the test blocks at three budgets, prints the tables and
-writes `/out/summary.md`, `metrics.json`, `results.csv`, `figures/budget_curves.png`, `figures/selection_map.png`
-and `selected_tiles_dqn_25pct.csv`. Nothing is trained at run time. See [docs/submission_metadata.md](docs/submission_metadata.md)
-for the exact build, test and push commands from the course submission rules.
+The page shows the held-out test area (186 tiles, 76 km²) as a true-colour Sentinel-2 map with the tile grid on top. Pick a
+selection policy (random, NDBI, low NDVI, coarse-model uncertainty, ridge ranker, one-step REINFORCE, the Double DQN, or the
+oracle) and a budget (5-60 % of tiles); the page marks the tiles that policy sends to the fine U-Net, draws the merged built-up
+map next to the reference, the coarse and the fine-everywhere maps, and compares all eight policies at that budget with a verdict
+computed from the numbers. Hovering over a tile shows the cheap features the policies see and, for explanation only, the gain
+the fine model really brings there.
+
+- **Port / health path:** 8000, `/healthz` (HTTP 200 as soon as the server is up, even while the models are still loading;
+  the page shows its loading stage). `/api/status`, `/api/info`, `/api/run?budget=0.25` and `/layer/<name>.png` feed the page.
+- **Start-up:** the two U-Nets' predictions are computed once at image build time (36 MB inside the image), so the container only
+  loads them and the agents. Nothing is trained and nothing is downloaded at run time; the server never writes outside `/tmp`.
+- **Same numbers as the batch run:** the demo calls the same evaluation code as `src/run.py`. At 10/25/50 % its F1 for every policy
+  except Random matches `docs/results/results.csv` to within 0.00001. Random differs by up to 0.0025 because the batch run carries
+  its random-number state from one budget to the next while the demo starts every budget from the same seeds.
+- **The batch evaluation** (the earlier kind-`batch` run) is still in the same image:
+  `docker run --rm --entrypoint python <image> /app/src/run.py --data /data --out /out` (about 1 minute; writes `summary.md`,
+  `metrics.json`, `results.csv`, `figures/` and `selected_tiles_dqn_25pct.csv` to `/out`).
+
+If `/data` holds a `study_area.npz` with the layout written by `scripts/pack_data.py`, the demo uses it (and computes the two
+U-Net predictions at start-up, which takes longer); otherwise it uses the baked-in study area. See
+[docs/submission_metadata.md](docs/submission_metadata.md) for the exact build, test and push commands from the course
+submission rules.
 
 The packed study-area file (`assets/study_area.npz`, 66 MB) is stored in the repository as 14 parts
 (`assets/study_area.npz.part00` to `part13`), because a single push of it timed out on a slow connection. Join them
@@ -56,14 +76,15 @@ before building the image yourself: `cat assets/study_area.npz.part* > assets/st
 `copy /b assets\study_area.npz.part* assets\study_area.npz`). The `build-image` GitHub Actions workflow does this itself,
 builds the image on a Linux runner and runs the graders' restricted test on every pull request into `main`.
 
-**Verified:** on GitHub Actions (Ubuntu runner, image `linux/amd64`, 1.7 GB), the container run with the graders' flags
-(read-only root, no network, `--cap-drop ALL`, 4 CPUs, 8 GB, non-root, empty `/data`) exited 0 in 11 s, wrote all outputs
-to `/out`, and its `results.csv` matches the Windows run in `docs/results/` exactly (largest difference 0 over all 62 rows).
-The same image was also built and run on the 4-core, 8 GB-RAM development PC (Docker Desktop VM with 3.8 GB, host almost out of memory):
-exit 0 and identical numbers with an empty `/data` and with `study_area.npz` supplied in `/data`, but slowly: 317 s on the first
-(cold) run and 122 s on the second, against 11 s on the GitHub runner. On hardware with the 4 cores and 8 GB of RAM the course rules
-specify, expect the fast case. The expensive parts are the two U-Nets (0.5 s and 2 ms per tile on the runner; 83 s and 264 ms per
-tile in the cold, memory-starved run).
+**Verified (web image, 1.79 GB, `linux/amd64`, built on the 4-core, 8 GB-RAM development PC):** started with the graders' web flags
+(`--read-only`, `--tmpfs /tmp`, `--cap-drop ALL`, `--security-opt no-new-privileges`, 4 CPUs, 8 GB, user `runner`, port published on
+127.0.0.1, empty `/data`, empty `/out`) it answered `/healthz` with HTTP 200 after 10-22 s in every run (limit 120 s), reported
+"healthy" to Docker, served every page, layer and API endpoint, wrote nothing to `/out` and logged no errors. The demo was fully
+loaded after 42 s and 94 s on two runs, but after 470 s on a third, when the host had under 1 GB of free RAM (Docker Desktop VM
+limited to 3.8 GB, a browser and an editor open): the page then shows its loading stage for several minutes. With the 4 cores and
+8 GB the course rules specify, expect the fast case. The earlier batch run of the same code (previous image) passed the graders'
+restricted batch test on a GitHub Actions runner (exit 0 in 11 s, `results.csv` identical to the local run) and on this PC (122-317 s).
+The updated `build-image` workflow starts the web image the same way and checks the health path; it runs on every pull request.
 
 Without Docker (Windows):
 
@@ -89,7 +110,7 @@ otherwise the baked-in study area is.
 | 7. Pack data for the image | `scripts/pack_data.py` | writes `assets/study_area.npz` (gitignored, 66 MB) |
 | 8. Evaluate | `src/run.py` | about 50 s |
 
-Run them from VS Code through the launch configurations in `.vscode/launch.json`. `pytest -q` runs the 82 unit tests.
+Run them from VS Code through the launch configurations in `.vscode/launch.json`. `pytest -q` runs the 86 unit tests.
 
 ### Leakage control
 
@@ -112,8 +133,9 @@ permutation-equivariant per-tile Q-network and a stop output, 1,500 episodes per
 ## Layout
 
 ```
-src/run.py       container entrypoint            src/rltiles/   library: features, env, agents, U-Net, scoring
-scripts/         offline pipeline steps          tests/         82 unit tests
+src/web_app.py   web demo (container entrypoint)  src/rltiles/   library: features, env, agents, U-Net, scoring
+src/run.py       batch evaluation                src/web/       the demo's page (one self-contained HTML file)
+scripts/         offline pipeline steps          tests/         86 unit tests
 models/          trained weights (3 MB)          docs/          report, results, logs, figures
 Dockerfile, requirements-docker.txt              .vscode/       run and debug configurations
 ```

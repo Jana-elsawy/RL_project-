@@ -10,3 +10,4 @@ assets/*
 sample_data/
 sample_out/
 docker_test/
+cache/
